@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "portal_api": {
+    "robos": [
+      "listar",
+      "criar",
+      "editar",
+      "deletar",
+      "fluxo_buscar",
+      "fluxo_atualizar",
+      "fluxo_criar"
+    ],
+    "canais": [
+      "listar",
+      "criar",
+      "editar",
+      "enviar_template",
+      "deletar",
+      "status",
+      "qr",
+      "desconectar"
+    ],
+    "conversas": ["listar", "historico", "informacoes", "exportar_csv"],
+    "campanhas": ["listar", "criar", "editar", "deletar", "templates"],
+    "banco_conhecimentos": [
+      "listar",
+      "criar",
+      "editar",
+      "deletar",
+      "pesquisar"
+    ],
+    "fontes_dados": ["listar", "criar", "editar", "deletar", "processar"],
+    "microapps": [
+      "listar",
+      "criar",
+      "editar",
+      "publicar",
+      "validar",
+      "testar_isolado",
+      "capacidades",
+      "executar",
+      "executar_async",
+      "chamar_api",
+      "deletar"
+    ],
+    "integracoes": ["listar", "criar", "editar", "deletar"],
+    "dashboard": ["consultar"],
+    "infos_user": [
+      "get",
+      "get_all",
+      "get_all_keys",
+      "set",
+      "update",
+      "delete",
+      "del_all"
+    ],
+    "vars_user": [
+      "get",
+      "get_all",
+      "get_all_keys",
+      "set",
+      "update",
+      "delete",
+      "del_all"
+    ],
+    "infos_robo": [
+      "get",
+      "get_all",
+      "get_all_keys",
+      "set",
+      "update",
+      "delete",
+      "del_all"
+    ],
+    "infos_conta": [
+      "get",
+      "get_all",
+      "get_all_keys",
+      "set",
+      "update",
+      "delete",
+      "del_all"
+    ],
+    "follow_up": ["status", "ativar", "desativar"],
+    "billing": [
+      "saldo",
+      "resumo",
+      "por_dimensao",
+      "serie_temporal",
+      "registros",
+      "ranking_contas",
+      "capacidades",
+      "adicionar_creditos"
+    ]
+  },
+  "contextual_wrappers": {
+    "InfosUser": [
+      "get",
+      "get_all",
+      "get_all_keys",
+      "set",
+      "update",
+      "delete",
+      "del_all"
+    ],
+    "VarsUser": [
+      "get",
+      "get_all",
+      "get_all_keys",
+      "set",
+      "update",
+      "delete",
+      "del_all"
+    ],
+    "InfosRobo": [
+      "get",
+      "get_all",
+      "get_all_keys",
+      "set",
+      "update",
+      "delete",
+      "del_all"
+    ],
+    "InfosConta": [
+      "get",
+      "get_all",
+      "get_all_keys",
+      "set",
+      "update",
+      "delete",
+      "del_all"
+    ],
+    "FollowUp": [
+      "status",
+      "ativar",
+      "desativar",
+      "quantidade_fups_enviados",
+      "total_fups",
+      "enviou_todos",
+      "abandonou_conversa",
+      "agendar_proximo_fup",
+      "fup_enviado",
+      "resetar_fup",
+      "conversa_finalizou",
+      "enviar_em_conversa_finalizada"
+    ],
+    "ControladorInterface": [
+      "assign_team",
+      "get_interface_nome",
+      "get_teams",
+      "need_template_after_one_day"
+    ],
+    "WhatsappInterface": [
+      "get_id_user_from_number",
+      "send_message",
+      "send_message_number",
+      "send_template",
+      "send_template_number"
+    ],
+    "WhatsappNoInterface": [
+      "get_id_user_from_number",
+      "send_message",
+      "send_message_number",
+      "send_template"
+    ],
+    "TelegramInterface": [
+      "get_id_user_from_number",
+      "send_message",
+      "send_message_number"
+    ],
+    "ChatWootInterface": [
+      "get_id_user_from_number",
+      "send_message",
+      "send_message_number",
+      "get_atendente",
+      "is_atendente_online",
+      "send_template",
+      "send_template_number",
+      "send_to_human",
+      "assign_agent",
+      "assign_team",
+      "update_contact_name",
+      "add_label",
+      "set_labels",
+      "send_private_note",
+      "get_teams",
+      "get_team_members",
+      "list_agents",
+      "unassign_conversation",
+      "is_agent_online",
+      "get_conversation_details",
+      "toggle_conversation_status",
+      "get_user_conversations"
+    ],
+    "LivechatInterface": []
+  }
+}

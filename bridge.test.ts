@@ -1,9 +1,18 @@
 import {
   assertEquals,
+  assertInstanceOf,
   assertNotEquals,
   assertRejects,
-} from "jsr:@std/assert@1.0.13";
-import { MicroApp, wrapperMethod } from "./index.ts";
+} from "@std/assert";
+import {
+  BridgeError,
+  isBridgeError,
+  MicroApp,
+  type MicroAppDocumentation,
+  wrapperMethod,
+} from "./index.ts";
+import { GPT } from "./llm.ts";
+import type { ResultadoLLM } from "./llm.ts";
 
 const pendingCall = { reject: () => undefined, resolve: () => undefined };
 
@@ -76,6 +85,9 @@ Deno.test("bridge correlaciona chamadas e remove resultados da memoria", async (
       context_id: sent[0].context_id,
       type: "execution_result",
       error_message: "falha",
+      category: "validation_error",
+      microapp_name: "TesteBridge",
+      function_name: "consultar",
       value: null,
     });
 
@@ -85,7 +97,11 @@ Deno.test("bridge correlaciona chamadas e remove resultados da memoria", async (
     } catch (err) {
       rejection = err;
     }
-    assertEquals(rejection, "falha");
+    assertInstanceOf(rejection, BridgeError);
+    assertEquals(isBridgeError(rejection), true);
+    assertEquals(rejection.message, "falha");
+    assertEquals(rejection.category, "validation_error");
+    assertEquals("metadata" in rejection, false);
     assertEquals(MicroApp.__calls__.length, 0);
 
     MicroApp.__bridge__.call = () => {
@@ -100,4 +116,190 @@ Deno.test("bridge correlaciona chamadas e remove resultados da memoria", async (
     MicroApp.__bridge__.call = originalCall;
     MicroApp.__calls__ = originalCalls;
   }
+});
+
+Deno.test("bridge aceita error_category legado", () => {
+  const originalCalls = MicroApp.__calls__;
+  try {
+    let rejection: unknown;
+    MicroApp.__calls__ = [{
+      context_id: 123,
+      resolve: () => undefined,
+      reject: (reason) => rejection = reason,
+    }];
+
+    MicroApp.__bridge__.receive({
+      context_id: 123,
+      type: "execution_result",
+      error_message: "erro legado",
+      error_category: "legacy_error",
+      value: null,
+    });
+
+    assertInstanceOf(rejection, BridgeError);
+    assertEquals(rejection.message, "erro legado");
+    assertEquals(rejection.category, "legacy_error");
+  } finally {
+    MicroApp.__calls__ = originalCalls;
+  }
+});
+
+Deno.test("BridgeError e reconhecido estruturalmente", () => {
+  assertEquals(
+    isBridgeError({
+      name: "BridgeError",
+      message: "Falha sanitizada.",
+      category: "validation_error",
+    }),
+    true,
+  );
+  assertEquals(isBridgeError(new Error("erro")), false);
+  assertEquals(isBridgeError({ name: "BridgeError" }), false);
+  assertEquals(
+    isBridgeError({ name: "BridgeError", category: "validation_error" }),
+    false,
+  );
+  assertEquals(
+    isBridgeError({ name: "BridgeError", message: 123, category: "erro" }),
+    false,
+  );
+  assertEquals(
+    isBridgeError({ name: 123, message: "erro", category: "erro" }),
+    false,
+  );
+});
+
+Deno.test("documentacao de MicroApp e opcional e nao possui default", () => {
+  class DocumentedMicroApp extends MicroApp {
+    static override readonly __documentation__ = {
+      description: "Processa dados configurados pelo usuario.",
+      constructorParams: {
+        limite: "Quantidade maxima de itens por processamento.",
+      },
+    } satisfies MicroAppDocumentation;
+  }
+
+  assertEquals(Object.hasOwn(MicroApp, "__documentation__"), false);
+  assertEquals(
+    DocumentedMicroApp.__documentation__.constructorParams.limite,
+    "Quantidade maxima de itens por processamento.",
+  );
+});
+
+const invalidDocumentation = {
+  // @ts-expect-error descricoes da metadata devem ser strings.
+  description: 1,
+  constructorParams: {},
+} satisfies MicroAppDocumentation;
+void invalidDocumentation;
+
+const invalidParameterDocumentation = {
+  description: "Descricao valida.",
+  constructorParams: {
+    // @ts-expect-error descricoes de parametros devem ser strings.
+    limite: 10,
+  },
+} satisfies MicroAppDocumentation;
+void invalidParameterDocumentation;
+
+Deno.test("GPT valida entradas antes de usar a fixture", async () => {
+  const gpt = new GPT();
+  gpt.resposta_mock = ["fixture", "stop", []];
+
+  await assertRejects(
+    () => gpt.run({ mensagens: [] }),
+    TypeError,
+    "mensagens não pode estar vazio",
+  );
+  await assertRejects(
+    () =>
+      gpt.run({
+        mensagens: [{ role: "user", content: "Olá" }],
+        tools: [{ type: "function", function: { name: "consultar" } }],
+        response_format: { type: "json_object" },
+      }),
+    TypeError,
+    "não devem estar preenchidos simultaneamente",
+  );
+});
+
+Deno.test("GPT aceita multimodal e clona fixture com tool calls", async () => {
+  const gpt = new GPT();
+  const fixture: ResultadoLLM = [
+    null,
+    "tool_calls",
+    [{
+      id: "call_1",
+      type: "function",
+      function: { name: "consultar", arguments: '{"id":1}' },
+    }],
+  ];
+  gpt.resposta_mock = fixture;
+
+  const params = {
+    mensagens: [{
+      role: "developer" as const,
+      content: [
+        { type: "text" as const, text: "Analise a imagem." },
+        {
+          type: "image_url" as const,
+          image_url: {
+            url: "data:image/png;base64,AAAA",
+            detail: "low" as const,
+          },
+        },
+      ],
+    }],
+  };
+  const first = await gpt.run(params);
+  (first[2][0].function as { arguments: string }).arguments = "alterado";
+  const second = await gpt.run(params);
+
+  assertEquals(second, fixture);
+});
+
+Deno.test("GPT serializa conteúdo multimodal de forma determinística", async () => {
+  const gpt = new GPT();
+  const content = [
+    { type: "text" as const, text: "Analise a imagem." },
+    {
+      type: "image_url" as const,
+      image_url: { url: "data:image/png;base64,AAAA" },
+    },
+  ];
+
+  assertEquals(
+    await gpt.run({ mensagens: [{ role: "developer", content }] }),
+    [`mock(mock): ${JSON.stringify(content)}`, "stop", []],
+  );
+});
+
+Deno.test("GPT rejeita tool calls nulas no mock", async () => {
+  const gpt = new GPT();
+  (gpt as unknown as { resposta_mock: unknown }).resposta_mock = [
+    "resposta",
+    "stop",
+    null,
+  ];
+
+  await assertRejects(
+    () => gpt.run({ mensagens: [{ role: "user", content: "Olá" }] }),
+    TypeError,
+    "ResultadoLLM válido",
+  );
+});
+
+Deno.test("GPT rejeita fixture mock inválida", async () => {
+  const gpt = new GPT();
+  (gpt as unknown as { resposta_mock: unknown }).resposta_mock = [
+    "resposta",
+    "stop",
+    [{ type: "function" }],
+  ];
+
+  await assertRejects(
+    () => gpt.run({ mensagens: [{ role: "user", content: "Olá" }] }),
+    TypeError,
+    "ResultadoLLM válido",
+  );
 });

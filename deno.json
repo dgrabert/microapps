@@ -1,6 +1,45 @@
 {
   "name": "@virti/microapp-sdk",
-  "version": "0.39.4",
+  "version": "0.40.0",
   "exports": "./index.ts",
-  "license": "MIT"
+  "license": "MIT",
+  "imports": {
+    "@std/assert": "jsr:@std/assert@1.0.13"
+  },
+  "lint": {
+    "exclude": ["exemplos/"],
+    "rules": {
+      "exclude": ["ban-types", "no-explicit-any"]
+    }
+  },
+  "publish": {
+    "include": [
+      "LICENSE",
+      "README.md",
+      "api.ts",
+      "arquivos.ts",
+      "arquivos_facade.ts",
+      "base.ts",
+      "crm.ts",
+      "decorators.ts",
+      "deno.json",
+      "fluxo.ts",
+      "follow_up.ts",
+      "index.ts",
+      "infosUser.ts",
+      "interfaces.ts",
+      "llm.ts",
+      "logger.ts",
+      "mensagens.ts",
+      "portalApi.ts",
+      "prompt.ts",
+      "retry.ts",
+      "scheduler.cron_corpus.json",
+      "scheduler.ts",
+      "utils.ts",
+      "utils/roleta.ts",
+      "varsUser.ts",
+      "version.ts"
+    ]
+  }
 }

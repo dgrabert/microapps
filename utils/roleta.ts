@@ -1,5 +1,6 @@
 import type { MicroApp } from "../base.ts";
 
+/** Atendente elegível para a roleta de distribuição. */
 export type RoletaAtendente = {
   nome?: string;
   email: string;
@@ -21,10 +22,22 @@ type RoletaConfigAtendente = {
 const TEMPO_SEM_LEAD_PADRAO_SEGUNDOS = 60 * 60;
 const JANELA_ONLINE_PADRAO_MINUTOS = 10;
 
+function parseTimestampComFuso(value: unknown): number | null {
+  if (
+    typeof value !== "string" ||
+    !/(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+  ) return null;
+  const timestamp = Date.parse(value);
+  return Number.isNaN(timestamp) ? null : timestamp;
+}
+
+/** Distribui conversas entre atendentes configurados no Chatwoot. */
 export class RoletaChatwoot {
+  /** Motivo usado para selecionar o atendente mais recente. */
   public motivoEscolha?: "only_one" | "next" | "next_online" | "next_fallback";
   private agora: () => Date;
 
+  /** Cria uma roleta vinculada a um Microapp e a um identificador estável. */
   constructor(
     private options: {
       microapp: MicroApp;
@@ -41,18 +54,22 @@ export class RoletaChatwoot {
     this.agora = options.agora ?? (() => new Date());
   }
 
+  /** Retorna a chave que armazena o último e-mail selecionado. */
   chave_email(): string {
     return `roleta:email:${this.options.id_roleta}`;
   }
 
+  /** Retorna a chave que armazena o índice atual. */
   chave_index(): string {
     return `roleta:idx:${this.options.id_roleta}`;
   }
 
+  /** Retorna a chave que armazena a configuração dos atendentes. */
   chave_atendentes(): string {
     return `roleta:atendentes:${this.options.id_roleta}`;
   }
 
+  /** Retorna a chave do histórico compartilhado de distribuições. */
   chave_historico_atendentes(): string {
     return "roleta:historico_atendentes";
   }
@@ -323,6 +340,7 @@ export class RoletaChatwoot {
     return atendente;
   }
 
+  /** @internal Seleciona por recência e peso entre os atendentes elegíveis. */
   private async girarPorRecencia(
     atendentes: RoletaAtendente[],
   ): Promise<RoletaAtendente> {
@@ -346,10 +364,10 @@ export class RoletaChatwoot {
 
       if (janelaMinutos > 0) {
         const dentroDaJanela = atendentes.filter((atendente) => {
-          const timestamp = Date.parse(
-            String(lastPresenceByEmail.get(atendente.email.trim().toLowerCase()) ?? ""),
+          const timestamp = parseTimestampComFuso(
+            lastPresenceByEmail.get(atendente.email.trim().toLowerCase()),
           );
-          if (Number.isNaN(timestamp)) {
+          if (timestamp === null) {
             return false;
           }
           return (agora - timestamp) / 1000 / 60 <= janelaMinutos;
@@ -380,8 +398,8 @@ export class RoletaChatwoot {
         continue;
       }
 
-      const timestamp = Date.parse(item.timestamp);
-      if (Number.isNaN(timestamp)) {
+      const timestamp = parseTimestampComFuso(item.timestamp);
+      if (timestamp === null) {
         continue;
       }
 
@@ -436,10 +454,12 @@ export class RoletaChatwoot {
     return atendenteEscolhido;
   }
 
+  /** @internal Calcula o score de um atendente. */
   private scoreAtendente(email: string, tempoSemLead: number): number {
     return tempoSemLead * this.pesoAtendente(email);
   }
 
+  /** @internal Retorna o peso configurado ou o padrão. */
   private pesoAtendente(email: string): number {
     const peso = this.options.config_atendentes?.[email]?.peso;
     if (typeof peso === "number" && Number.isFinite(peso) && peso >= 0) {
@@ -448,6 +468,7 @@ export class RoletaChatwoot {
     return 1;
   }
 
+  /** @internal Persiste a última distribuição do atendente. */
   private async registrarHistoricoAtendente(
     historico: RoletaHistoricoAtendente[],
     atendente: RoletaAtendente,

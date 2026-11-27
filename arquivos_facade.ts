@@ -65,15 +65,34 @@ export function inferirMimetype(nome: string): string | undefined {
   return _MIME_POR_EXT[_extensao(nome)];
 }
 
+/** Fontes mutuamente exclusivas aceitas no envio de arquivo. */
+export type FonteArquivo =
+  | { caminho: string; data?: never; arquivo?: never }
+  | { caminho?: never; data: string; arquivo?: never }
+  | { caminho?: never; data?: never; arquivo: string | Anexo };
+
+/** Opcoes para anexar um arquivo a conversa atual. */
+export type EnviarArquivoParams = FonteArquivo & {
+  nome?: string;
+  legenda?: string;
+  tipo?: TipoArquivo;
+  metadados?: Record<string, unknown>;
+  incluir_link?: boolean;
+  url_publica?: boolean;
+  url_validade_segundos?: number;
+  url_cache?: boolean;
+};
+
 /**
  * Fachada ergonômica de arquivos/mídia (NÃO usa @wrapper — orquestra os
  * wrappers bridgeados `gestor_arquivos` e `conversa`).
  *
  * Concentra as operações de alto nível: listar os anexos que o usuário mandou,
- * baixar um anexo para o workspace, e enviar um arquivo ao usuário — escondendo
- * o vaivém de `key` S3 e a montagem manual da mensagem de mídia.
+ * baixar um anexo para o workspace e enviar um arquivo ao usuário, sem exigir a
+ * montagem manual da mensagem de mídia.
  */
 export class Arquivos {
+  /** Cria a fachada sobre os wrappers de arquivos e conversa. */
   constructor(
     private gestor: GestorArquivos,
     private conversa: Conversa,
@@ -98,7 +117,7 @@ export class Arquivos {
 
   /**
    * Baixa um anexo (por key ou `Anexo`) para o workspace e retorna o caminho
-   * absoluto do arquivo salvo. Por padrão salva em `<cwd>/arquivos_usuario/`.
+   * absoluto do arquivo salvo. Por padrão usa `arquivos_usuario` no workspace.
    */
   async baixar(
     params: { arquivo: string | Anexo; destino?: string },
@@ -112,7 +131,6 @@ export class Arquivos {
 
     const url = await this.gestor.gerar_url_presigned({
       arquivo: key,
-      validade_segundos: 3600,
     });
     const resp = await fetch(url);
     if (!resp.ok) {
@@ -131,30 +149,41 @@ export class Arquivos {
 
   /**
    * Envia um arquivo ao usuário (anexa na conversa). A origem do conteúdo pode
-   * ser um `caminho` no workspace, `data` base64, ou uma `key`/`Anexo` já no S3.
+   * ser um `caminho` no workspace, `data` base64 ou uma referência/`Anexo`.
    * Com `incluir_link=true`, também devolve uma URL temporária (presigned).
+   * Exatamente uma das fontes deve ser informada.
    */
-  async enviar_ao_usuario(params: {
-    caminho?: string;
-    data?: string;
-    arquivo?: string | Anexo;
-    nome?: string;
-    legenda?: string;
-    tipo?: TipoArquivo;
-    metadados?: Record<string, unknown>;
-    incluir_link?: boolean;
-  }): Promise<Anexo & { url?: string }> {
+  async enviar_ao_usuario(
+    params: EnviarArquivoParams,
+  ): Promise<Anexo & { url?: string }> {
+    const fontes = [params.caminho, params.data, params.arquivo].filter(
+      (fonte) => fonte !== undefined,
+    );
+    if (fontes.length !== 1) {
+      throw new Error(
+        "enviar_ao_usuario: informe exatamente uma fonte entre 'caminho', 'data' e 'arquivo'.",
+      );
+    }
+
     let key: string;
     let nome = params.nome;
     let tipo = params.tipo;
-    let mimetype: string | undefined;
+    let mimetype: string | null = null;
+    let tamanho: number | null = null;
+    let legenda: string | null = params.legenda ?? null;
+    let timestamp: string | null = null;
 
     if (params.arquivo !== undefined) {
       key = typeof params.arquivo === "string"
         ? params.arquivo
         : params.arquivo.key;
-      if (!nome && typeof params.arquivo !== "string") {
-        nome = params.arquivo.nome;
+      if (typeof params.arquivo !== "string") {
+        nome ??= params.arquivo.nome;
+        tipo ??= params.arquivo.tipo;
+        mimetype = params.arquivo.mimetype;
+        tamanho = params.arquivo.tamanho;
+        legenda = params.legenda ?? params.arquivo.legenda;
+        timestamp = params.arquivo.timestamp;
       }
     } else {
       let dataB64: string;
@@ -171,13 +200,13 @@ export class Arquivos {
       }
       if (!nome) nome = "arquivo";
       tipo = tipo ?? inferirTipoArquivo(nome);
-      mimetype = inferirMimetype(nome);
+      mimetype = inferirMimetype(nome) ?? null;
       key = await this.gestor.upload_arquivo_base64({
         nome_arquivo: nome,
         tipo,
         data: dataB64,
         legenda: params.legenda,
-        mimetype,
+        mimetype: mimetype ?? undefined,
       });
     }
 
@@ -187,7 +216,7 @@ export class Arquivos {
     await this.conversa.append({
       mensagem: {
         origem: "robo",
-        conteudo: { texto: params.legenda, midia: key },
+        conteudo: { texto: legenda, midia: key },
         metadados: params.metadados,
       },
     });
@@ -197,13 +226,17 @@ export class Arquivos {
       nome,
       tipo,
       mimetype,
+      tamanho,
       origem: "robo",
-      legenda: params.legenda,
+      legenda,
+      timestamp,
     };
     if (params.incluir_link) {
       anexo.url = await this.gestor.gerar_url_presigned({
         arquivo: key,
-        validade_segundos: 86400,
+        publico: params.url_publica,
+        validade_segundos: params.url_validade_segundos,
+        cache: params.url_cache,
       });
     }
     return anexo;

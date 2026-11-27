@@ -1,4 +1,4 @@
-import { assertEquals, assertExists, assertRejects } from "jsr:@std/assert";
+import { assertEquals, assertExists, assertRejects } from "@std/assert";
 import { GestorArquivos } from "./arquivos.ts";
 import { Conversa } from "./mensagens.ts";
 import {
@@ -32,6 +32,10 @@ Deno.test("Conversa.anexos: só anexos do cliente, tipo inferido e uuid removido
   assertEquals(anexos[0].nome, "foto.png");
   assertEquals(anexos[0].tipo, "imagem");
   assertEquals(anexos[0].key, `imagem/${UUID}-foto.png`);
+  assertEquals(anexos[0].mimetype, null);
+  assertEquals(anexos[0].tamanho, null);
+  assertEquals(anexos[0].legenda, null);
+  assertEquals(anexos[0].timestamp, null);
   assertEquals(anexos[1].nome, "contrato.pdf");
   assertEquals(anexos[1].tipo, "documento");
 });
@@ -112,14 +116,64 @@ Deno.test("Arquivos.enviar_ao_usuario: por key já no S3 não faz upload", async
   assertEquals(conversa.mensagens[0].conteudo.midia, anexo.key);
 });
 
+Deno.test("Arquivos.enviar_ao_usuario preserva campos canonicos do anexo", async () => {
+  const conversa = new Conversa();
+  conversa.mensagens = [];
+  const arquivos = new Arquivos(new GestorArquivos(), conversa);
+  const origem = {
+    key: `documento/${UUID}-arquivo.pdf`,
+    nome: "arquivo.pdf",
+    tipo: "documento" as const,
+    mimetype: "application/pdf",
+    tamanho: 42,
+    origem: "cliente" as const,
+    legenda: "Legenda original",
+    timestamp: "2026-09-03T12:00:00+00:00",
+  };
+
+  const anexo = await arquivos.enviar_ao_usuario({ arquivo: origem });
+  assertEquals(anexo, { ...origem, origem: "robo" });
+  assertEquals(conversa.mensagens[0].conteudo.texto, "Legenda original");
+});
+
 Deno.test("Arquivos.enviar_ao_usuario: erro sem origem", async () => {
   const arquivos = new Arquivos(new GestorArquivos(), new Conversa());
   await assertRejects(
-    () => arquivos.enviar_ao_usuario({ nome: "x.pdf" }),
+    () => arquivos.enviar_ao_usuario({ nome: "x.pdf" } as never),
     Error,
     "caminho",
   );
 });
+
+Deno.test("Arquivos.enviar_ao_usuario: exige exatamente uma origem em runtime", async () => {
+  const arquivos = new Arquivos(new GestorArquivos(), new Conversa());
+  await assertRejects(
+    () =>
+      arquivos.enviar_ao_usuario({
+        caminho: "/tmp/a.pdf",
+        data: "ZGFkb3M=",
+      } as never),
+    Error,
+    "exatamente uma fonte",
+  );
+});
+
+Deno.test("GestorArquivos usa defaults canonicos de URL", async () => {
+  const gestor = new GestorArquivos();
+  assertEquals(
+    await gestor.gerar_url_presigned({ arquivo: "documento/a.pdf" }),
+    "mock://arquivo/documento/a.pdf?validade=600",
+  );
+});
+
+function verificarXorEmCompilacao() {
+  const arquivos = new Arquivos(new GestorArquivos(), new Conversa());
+  // @ts-expect-error caminho e data sao mutuamente exclusivos.
+  arquivos.enviar_ao_usuario({ caminho: "/tmp/a", data: "YQ==" });
+  // @ts-expect-error uma fonte e obrigatoria.
+  arquivos.enviar_ao_usuario({ nome: "a.txt" });
+}
+void verificarXorEmCompilacao;
 
 Deno.test("inferir tipo e mimetype por extensão", () => {
   assertEquals(inferirTipoArquivo("a.png"), "imagem");

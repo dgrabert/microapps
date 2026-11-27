@@ -1,4 +1,4 @@
-import { assert, assertEquals } from "jsr:@std/assert";
+import { assert, assertEquals } from "@std/assert";
 import { MicroApp } from "../base.ts";
 import { type RoletaAtendente, RoletaChatwoot } from "./index.ts";
 
@@ -138,7 +138,7 @@ Deno.test("RoletaChatwoot.girar", async (t) => {
     assertEquals(roleta.motivoEscolha, undefined);
 
     const idx = await mapp.infosRobo.get({ chave: "roleta:idx:girar_vazio" });
-    assertEquals(idx, undefined);
+    assertEquals(idx, null);
   });
 
   await t.step(
@@ -189,13 +189,13 @@ Deno.test("RoletaChatwoot.girar com ordenacao_por_recencia", async (t) => {
         await mapp.infosRobo.get({
           chave: "roleta:idx:recencia_sem_historico",
         }),
-        undefined,
+        null,
       );
       assertEquals(
         await mapp.infosRobo.get({
           chave: "roleta:email:recencia_sem_historico",
         }),
-        undefined,
+        null,
       );
     },
   );
@@ -218,7 +218,7 @@ Deno.test("RoletaChatwoot.girar com ordenacao_por_recencia", async (t) => {
 
     assertEquals(
       await mapp.infosConta.get({ chave: CHAVE_HISTORICO_ATENDENTES }),
-      undefined,
+      null,
     );
     assertEquals(await roleta.girar(), atendentes[0]);
     agora = new Date("2026-06-22T12:01:00.000Z");
@@ -361,6 +361,42 @@ Deno.test("RoletaChatwoot.girar com ordenacao_por_recencia", async (t) => {
 
       const result = await roleta.girar();
       assertEquals(result, atendentes[0]);
+      assertEquals(roleta.motivoEscolha, "next");
+    },
+  );
+
+  await t.step(
+    "ignora last_presence_at sem timezone explicito",
+    async () => {
+      const atendentes: RoletaAtendente[] = [
+        { nome: "A", email: "a@exemplo.com" },
+        { nome: "B", email: "b@exemplo.com" },
+      ];
+      const mapp = new TesteRoleta();
+      mapp.interface_chatwoot.agents = [{
+        id: 2,
+        account_id: 1,
+        availability_status: "online",
+        auto_offline: false,
+        last_presence_at: "2026-06-22T11:59:00",
+        confirmed: true,
+        email: "b@exemplo.com",
+        available_name: "B",
+        name: "B",
+        role: "agent",
+        thumbnail: "",
+      }];
+      const roleta = new RoletaChatwoot({
+        microapp: mapp,
+        atendentes,
+        id_roleta: "recencia_timezone_obrigatorio",
+        ordenacao_por_recencia: true,
+        priorizar_corretores_online: true,
+        janela_online_minutos: 10,
+        agora: () => AGORA_FIXO,
+      });
+
+      assertEquals(await roleta.girar(), atendentes[0]);
       assertEquals(roleta.motivoEscolha, "next");
     },
   );
@@ -1035,7 +1071,7 @@ Deno.test("RoletaChatwoot.associar_usuario", async (t) => {
     assertEquals(result, null);
 
     const idx = await mapp.infosRobo.get({ chave: "roleta:idx:corretores" });
-    assertEquals(idx, undefined);
+    assertEquals(idx, null);
   });
 
   await t.step("associa usando ordenacao por recencia", async () => {

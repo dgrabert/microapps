@@ -4,7 +4,7 @@ const app = new MicroAppComandos("mensagem customizada");
 
 // "mockando" a mensagem do usuario
 // como é um comando, deve interromper a pipeline e retornar
-// "mensagem vazia"
+// "mensagem customizada"
 app.conversa.mensagens = [{
   origem: "cliente",
   conteudo: {

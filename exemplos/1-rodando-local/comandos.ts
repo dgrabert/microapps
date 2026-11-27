@@ -1,6 +1,17 @@
-import { MicroApp, preprocessing } from "jsr:@virti/microapp-sdk@0.39.3";
+import {
+  MicroApp,
+  type MicroAppDocumentation,
+  preprocessing,
+} from "jsr:@virti/microapp-sdk@0.40.0";
 
 export default class MicroAppComandos extends MicroApp {
+  static override readonly __documentation__ = {
+    description: "Responde com uma mensagem configurada.",
+    constructorParams: {
+      mensagem: "Mensagem devolvida quando o comando for recebido.",
+    },
+  } satisfies MicroAppDocumentation;
+
   mensagem: string;
 
   // campos do construtor são configuráveis nas configurações do robô

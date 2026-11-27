@@ -1,34 +1,37 @@
 import { wrapper } from "./decorators.ts";
 
+/** Categorias de arquivo reconhecidas pelos helpers da SDK. */
 export type TipoArquivo = "audio" | "imagem" | "documento" | "video";
 
 /**
  * Um anexo (arquivo) presente na conversa ou enviado ao usuário.
  *
- * Abstração tipada sobre a `key` S3 crua: além da referência, traz nome
- * amigável, tipo, mimetype e tamanho já resolvidos.
+ * Abstração tipada sobre uma referência opaca: além da referência, traz nome
+ * amigável, tipo, mimetype e tamanho quando disponíveis.
  */
 export interface Anexo {
-  /** Referência interna do arquivo (key S3). Uso avançado. */
+  /** Referência opaca do arquivo. */
   key: string;
   /** Nome de arquivo amigável (sem o prefixo uuid quando possível). */
   nome: string;
   /** Categoria do arquivo. */
   tipo: TipoArquivo;
   /** Mimetype, quando conhecido. */
-  mimetype?: string;
+  mimetype: string | null;
   /** Tamanho em bytes, quando conhecido. */
-  tamanho?: number;
+  tamanho: number | null;
   /** Origem da mensagem em que o anexo apareceu. */
-  origem: "cliente" | "robo" | "humano";
+  origem: "cliente" | "robo" | "humano" | "tool";
   /** Legenda associada ao arquivo, quando houver. */
-  legenda?: string;
+  legenda: string | null;
   /** Timestamp ISO da mensagem, quando disponível. */
-  timestamp?: string;
+  timestamp: string | null;
 }
 
+/** Operacoes de baixo nivel para upload e acesso temporario a arquivos. */
 @wrapper
 export class GestorArquivos {
+  /** @internal Arquivos mantidos pelo mock local. */
   _arquivos: Record<string, {
     tipo: TipoArquivo;
     data: string;
@@ -39,8 +42,10 @@ export class GestorArquivos {
     mimetype?: string;
     tamanho_max_imagens?: number;
   }> = {};
+  /** @internal Proximo identificador usado pelo mock local. */
   _proximo_id: number = 1;
 
+  /** Envia conteudo base64 e retorna a referencia do arquivo armazenado. */
   upload_arquivo_base64(params: {
     tipo: TipoArquivo;
     data: string;
@@ -56,12 +61,16 @@ export class GestorArquivos {
     return Promise.resolve(key);
   }
 
+  /** Gera uma URL temporaria para acessar um arquivo. */
   gerar_url_presigned(params: {
     arquivo: string;
-    validade_segundos: number;
+    publico?: boolean;
+    validade_segundos?: number;
+    cache?: boolean;
   }): Promise<string> {
+    const validade = params.validade_segundos ?? 600;
     return Promise.resolve(
-      `mock://arquivo/${params.arquivo}?validade=${params.validade_segundos}`,
+      `mock://arquivo/${params.arquivo}?validade=${validade}`,
     );
   }
 }

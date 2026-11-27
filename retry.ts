@@ -1,97 +1,109 @@
 import type { MicroApp } from "./base.ts";
 
-/**
- * Decorator de retry com backoff exponencial para métodos de MicroApps.
- *
- * Como usar:
- *   - attempts: número máximo de tentativas
- *   - seconds: segundos do primeiro atraso
- *   - factor: multiplicador exponencial do backoff (1 para intervalo constante, 2 para duplicar o intervalo a cada tentativa, etc)
- *
- * Exemplo:
- *   class Pedido extends MicroApp {
- *     @retry({ attempts: 5, seconds: 1, factor: 2 })
- *     async processarPedido(params: { id: string }) {
- *       // sua lógica aqui
- *     }
- *   }
- */
-export function retry(p: {
+/** Configuração do backoff executado na chamada atual. */
+export type RetryParams = {
   attempts: number;
   seconds: number;
   factor: number;
-}): (
-  target: any,
-  context: ClassMethodDecoratorContext,
-) => (this: MicroApp, params?: Record<string, any>) => Promise<any> {
-  return function (target: any, context: ClassMethodDecoratorContext) {
-    return async function (this: MicroApp, params?: Record<string, any>) {
-      const chave = `retry-attempt-${target.name}-params-${
-        JSON.stringify(params ?? {})
-      }`;
+};
 
-      const currentAttempt: number = await this.infosUser.get({ chave }) || 1;
-      if (currentAttempt === p.attempts) {
-        await this.infosUser.delete({ chave });
-      }
+/** Tipo de método assíncrono aceito pelo decorator de retry. */
+export type RetryMethod<This, Args extends unknown[], Result> = (
+  this: This,
+  ...args: Args
+) => Promise<Result>;
 
-      for (let attempt = currentAttempt; attempt <= p.attempts; attempt++) {
+/** Tipo do decorator retornado por {@link retry}. */
+export type RetryDecorator = <
+  This extends MicroApp,
+  Args extends unknown[],
+  Result,
+>(
+  target: RetryMethod<This, Args, Result>,
+  context: ClassMethodDecoratorContext<
+    This,
+    RetryMethod<This, Args, Result>
+  >,
+) => RetryMethod<This, Args, Result>;
+
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+function validateRetryParams(params: RetryParams): void {
+  if (!params || typeof params !== "object") {
+    throw new TypeError("Os parametros de @retry devem ser um objeto.");
+  }
+  if (!Number.isInteger(params.attempts) || params.attempts < 1) {
+    throw new RangeError("attempts deve ser um inteiro maior ou igual a 1.");
+  }
+  if (!Number.isFinite(params.seconds) || params.seconds < 0) {
+    throw new RangeError(
+      "seconds deve ser um numero finito maior ou igual a 0.",
+    );
+  }
+  if (!Number.isFinite(params.factor) || params.factor <= 0) {
+    throw new RangeError("factor deve ser um numero finito maior que 0.");
+  }
+}
+
+async function logRetry(
+  app: MicroApp,
+  message: string,
+): Promise<void> {
+  try {
+    await app.logger.debug({
+      msg: { "decorator de retry": message },
+    });
+  } catch {
+    // Falhas de observabilidade nao podem substituir o resultado do metodo.
+  }
+}
+
+/**
+ * Repete um metodo na execucao atual usando backoff exponencial.
+ *
+ * `attempts` inclui a primeira chamada. O atraso antes de cada nova tentativa e
+ * `seconds * factor ** (tentativa - 1)`. O decorator nao persiste estado nem
+ * transfere tentativas para o Scheduler.
+ */
+export function retry(p: RetryParams): RetryDecorator {
+  validateRetryParams(p);
+
+  return function <
+    This extends MicroApp,
+    Args extends unknown[],
+    Result,
+  >(
+    target: RetryMethod<This, Args, Result>,
+    _context: ClassMethodDecoratorContext<
+      This,
+      RetryMethod<This, Args, Result>
+    >,
+  ): RetryMethod<This, Args, Result> {
+    return async function (this: This, ...args: Args) {
+      for (let attempt = 1;; attempt++) {
+        await logRetry(
+          this,
+          `executando tentativa ${attempt}/${p.attempts}`,
+        );
+
         try {
-          await this.logger.debug({
-            msg: {
-              "decorator de retry":
-                `executando tentativa ${attempt}/${p.attempts}`,
-            },
-          });
-          return await target.apply(this, [params]);
+          return await target.apply(this, args);
         } catch (error) {
-          await this.logger.debug({
-            msg: {
-              "decorator de retry":
-                `tentativa ${attempt}/${p.attempts} falhou com o erro: ${
-                  JSON.stringify(error)
-                }`,
-            },
-          });
+          await logRetry(
+            this,
+            `tentativa ${attempt}/${p.attempts} falhou`,
+          );
+
+          if (attempt === p.attempts) throw error;
+
           const delay = 1000 * p.seconds * p.factor ** (attempt - 1);
-          if (attempt === p.attempts) {
-            throw error;
+          if (!Number.isFinite(delay) || delay < 0 || delay > MAX_TIMEOUT_MS) {
+            throw new RangeError(
+              `O atraso calculado para a tentativa ${
+                attempt + 1
+              } deve ser finito e suportado pelo timer.`,
+            );
           }
-
-          let totalExecutionSeconds = 0;
-          for (let i = 1; i <= attempt; i++) {
-            totalExecutionSeconds += p.seconds * p.factor ** (i - 1);
-          }
-
-          const executionDate = new Date();
-          executionDate.setTime(executionDate.getTime() + delay);
-
-          // passou de 2 minutos totais executando, ja joga pra metodo agendado
-          if (totalExecutionSeconds / 60 >= 2) {
-            const resposta = await this.metodosagendados.agenda_tarefa({
-              method_name: target.name,
-              execution_date: executionDate.toISOString(),
-              parameters: params ?? {},
-            });
-
-            if (!resposta.success) {
-              await this.logger.debug({
-                msg: {
-                  "decorator de retry":
-                    `não foi possível agendar a execução de ${target.name} como tarefa agendada`,
-                },
-              });
-              return;
-            }
-
-            await this.infosUser.set({
-              chave,
-              conteudo: attempt + 1,
-            });
-
-            return;
-          }
-
           await new Promise((resolve) => setTimeout(resolve, delay));
         }
       }

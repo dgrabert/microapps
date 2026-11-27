@@ -8,7 +8,7 @@ if (!match) {
   throw new Error(`Versao invalida no deno.json: ${SDK_VERSION}`);
 }
 
-/** Formato legado enviado ao backend no registro das funcoes. */
+/** Formato legado preservado no registro das funcoes. */
 export const SDK_VERSION_TUPLE: [number, number, number] = [
   Number(match[1]),
   Number(match[2]),

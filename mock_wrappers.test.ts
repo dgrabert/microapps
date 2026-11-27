@@ -1,4 +1,9 @@
-import { assertEquals, assertInstanceOf, assertRejects } from "jsr:@std/assert";
+import {
+  assertEquals,
+  assertInstanceOf,
+  assertRejects,
+  assertThrows,
+} from "@std/assert";
 import { GestorArquivos } from "./arquivos.ts";
 import {
   BitrixCRM,
@@ -15,47 +20,34 @@ import { InfosConta, InfosRobo, InfosUser } from "./infosUser.ts";
 import {
   ChatWootInterface,
   ControladorInterface,
-  LivechatInterface,
   Message,
   MessageContent,
   TelegramInterface,
   TemplateMessage,
   WhatsappInterface,
+  WhatsappNoInterface,
 } from "./interfaces.ts";
 import { GPT } from "./llm.ts";
 import { Logger } from "./logger.ts";
-import { Conversa } from "./mensagens.ts";
-import { MicroappManager } from "./microapp_manager.ts";
+import { Conversa, type GrupoContext, type Mensagem } from "./mensagens.ts";
 import { PromptNode } from "./prompt.ts";
-import { SchedulerMetodos } from "./scheduler.ts";
 import { MicroAppUtils } from "./utils.ts";
 import { VarsUser } from "./varsUser.ts";
 
-Deno.test("SchedulerMetodos mocka agendamentos em RAM", async () => {
-  const scheduler = new SchedulerMetodos();
-
-  const created = await scheduler.agenda_tarefa({
-    method_name: "rodar",
-    execution_date: "2026-01-01T00:00:00Z",
-    microapp_id: 7,
-    parameters: { ok: true },
-  });
-
-  assertEquals(created.data.id, "1");
-  assertEquals((await scheduler.listar_tarefas({ microapp_id: 7 })).length, 1);
-  assertEquals((await scheduler.listar_tarefas({ microapp_id: 8 })).length, 0);
-
-  await scheduler.cancelar_tarefa({ method_name: "rodar", microapp_id: 7 });
-  assertEquals(await scheduler.listar_tarefas({}), []);
-});
-
-Deno.test("RDStationCRM mocka contatos, deals e cadastros auxiliares", async () => {
+Deno.test("RDStationCRM usa somente fixtures explicitas", async () => {
   const crm = new RDStationCRM();
-  crm.pipelines.push({ id: "pipe", name: "Vendas" });
-  crm.stages_by_pipeline_id.pipe = [{ id: "stage", name: "Novo" }];
-  crm.users.push({ id: "user", email: "a@b.com" });
-  crm.custom_fields.push({ id: "field", name: "Campo", entity: "deal" });
-  crm.teams.push({ id: "team", name: "Time" });
+  crm._fixtures = {
+    create_contact: { id: "contact" },
+    create_ai_deal: { id: "deal", contact_ids: ["contact"] },
+    find_contact: { id: "contact" },
+    find_ai_deal: { id: "deal", contact_ids: ["contact"] },
+    save_deal: { id: "deal", name: "Deal" },
+    get_pipeline_by_name: { id: "pipe", name: "Vendas" },
+    get_stages_by_pipeline_id: [{ id: "stage", name: "Novo", order: null }],
+    get_user_by_email: { id: "user", email: "a@b.com", name: null },
+    get_custom_field_by_name: { id: "field", name: "Campo", slug: null },
+    list_teams: [{ id: "team", name: "Time", users: [] }],
+  };
 
   const contact = await crm.create_contact({ id_user: "whatsapp_1" });
   const deal = await crm.create_ai_deal({
@@ -72,7 +64,7 @@ Deno.test("RDStationCRM mocka contatos, deals e cadastros auxiliares", async () 
     (await crm.save_deal({
       id_contato: contact.id,
       id_deal: deal.id,
-      data: { name: "Deal" },
+      data: { data: { name: "Deal" } },
     }))?.name,
     "Deal",
   );
@@ -83,31 +75,70 @@ Deno.test("RDStationCRM mocka contatos, deals e cadastros auxiliares", async () 
   assertEquals(await crm.get_stages_by_pipeline_id({ pipeline_id: "pipe" }), [{
     id: "stage",
     name: "Novo",
+    order: null,
   }]);
   assertEquals(await crm.get_user_by_email({ email: "a@b.com" }), {
     id: "user",
     email: "a@b.com",
+    name: null,
   });
   assertEquals(
     await crm.get_custom_field_by_name({ name: "Campo", entity: "deal" }),
-    { id: "field", name: "Campo", entity: "deal" },
+    { id: "field", name: "Campo", slug: null },
   );
-  assertEquals(await crm.list_teams(), [{ id: "team", name: "Time" }]);
+  assertEquals(await crm.list_teams(), [{
+    id: "team",
+    name: "Time",
+    users: [],
+  }]);
+  await assertRejects(
+    () => new RDStationCRM().find_contact({ id_user: "sem-fixture" }),
+    Error,
+    "Fixture",
+  );
 });
 
-Deno.test("CVCRM mocka leads, corretores, empreendimentos e situacoes", async () => {
+Deno.test("CVCRM usa DTOs de fixtures sem fabricar IDs", async () => {
   const crm = new CVCRM();
-  crm.corretores.push({ idcorretor: 3, nome: "Ana", email: "ana@exemplo.com" });
-  crm.empreendimentos.push({ idempreendimento: "10", nome: "Predio" });
-  crm.situacoes.push({ id: 2, nome: "Novo" });
+  const leadFixture = {
+    idlead: 7,
+    situacao: { id: 2, nome: "Novo" },
+    nome: "Usuario",
+    email: "usuario@exemplo.com",
+    telefone: "5511999999999",
+    data_cad: "2026-09-03T12:00:00+00:00",
+    documento_tipo: "",
+    documento: null,
+    cep: null,
+    endereco: null,
+    numero: null,
+    bairro: null,
+    complemento: null,
+    estado: null,
+    cidade: null,
+    profissao: null,
+    empreendimento: [],
+    tags: ["tag"],
+  };
+  crm._fixtures = {
+    salvar_lead: undefined,
+    consultar_lead: [{ telefone: "5511999999999" }, leadFixture],
+    get_corretor_by_id: {
+      idcorretor: 3,
+      nome: "Ana",
+      email: "ana@exemplo.com",
+    },
+    get_empreendimento_by_id: { idempreendimento: "10", nome: "Predio" },
+    list_situacoes: [{ id: 2, nome: "Novo" }],
+  };
 
   await crm.salvar_lead({
     id_usuario: "whatsapp_11999999999",
     json_body: {
       acao: "inclusao",
-      nome: "Lead",
+      nome: "Usuario",
       telefone: "11999999999",
-      email: "lead@exemplo.com",
+      email: "usuario@exemplo.com",
       modulo: "gestor",
       origem: "CH",
       tags: ["tag"],
@@ -120,14 +151,14 @@ Deno.test("CVCRM mocka leads, corretores, empreendimentos e situacoes", async ()
   const [, lead] = await crm.consultar_lead({
     id_usuario: "whatsapp_11999999999",
   });
-  assertEquals(lead?.nome, "Lead");
+  assertEquals(lead?.nome, "Usuario");
   assertEquals(
     await crm.get_corretor_by_id({ id_corretor: "3" }),
-    crm.corretores[0],
+    { idcorretor: 3, nome: "Ana", email: "ana@exemplo.com" },
   );
   assertEquals(
     await crm.get_empreendimento_by_id({ id_empreendimento: "10" }),
-    crm.empreendimentos[0],
+    { idempreendimento: "10", nome: "Predio" },
   );
   assertEquals(await crm.list_situacoes(), [{ id: 2, nome: "Novo" }]);
 });
@@ -150,8 +181,56 @@ Deno.test("WebhookCRM pode ser instanciado em MOCK", () => {
 
 Deno.test("CRM agrega os CRMs mockados", () => {
   const crm = new CRM();
-  assertInstanceOf(crm.cvcrm, CVCRM);
-  assertInstanceOf(crm.rdstation, RDStationCRM);
+  assertEquals(crm.cvcrm, []);
+  assertEquals(crm.rdstation, []);
+  crm.__hydrate__([{
+    id_integracao: 11,
+    tipo: "cvcrm",
+    identificacao: "CV principal",
+    __meta__: { name: "CVCRM", ref: 101 },
+  }, {
+    id_integracao: 13,
+    tipo: "cvcrm",
+    identificacao: "CV secundário",
+    __meta__: { name: "CVCRM", ref: 103 },
+  }, {
+    id_integracao: 12,
+    tipo: "rdstation",
+    identificacao: "RD principal",
+    __meta__: { name: "RDStationCRM", ref: 102 },
+  }]);
+  assertInstanceOf(crm.cvcrm[0], CVCRM);
+  assertEquals(crm.cvcrm.length, 2);
+  assertEquals(crm.cvcrm[0].id_integracao, 11);
+  assertEquals(crm.cvcrm[0].identificacao, "CV principal");
+  assertEquals(crm.cvcrm[1].id_integracao, 13);
+  assertInstanceOf(crm.rdstation[0], RDStationCRM);
+});
+
+Deno.test("CRM expoe inventario atual e falha fechado sem fixture", async () => {
+  const rd = new RDStationCRM();
+  for (
+    const method of [
+      "get_ai_deal_from_contact",
+      "get_contact",
+      "get_deal",
+      "list_sources",
+      "list_campaigns",
+      "get_campaigns_by_name",
+      "create_campaign",
+      "list_products",
+      "add_product_to_deal",
+      "list_deal_custom_fields",
+    ] as const
+  ) {
+    assertEquals(typeof rd[method], "function");
+  }
+  await assertRejects(() => rd.list_sources(), Error, "Fixture");
+  await assertRejects(
+    () => new EmailCRM().consultar_lead({ id_usuario: "usuario" }),
+    Error,
+    "Fixture",
+  );
 });
 
 Deno.test("InfosUser mocka get, set e delete", async () => {
@@ -192,23 +271,41 @@ Deno.test("ControladorInterface retorna valores padrao mockados", async () => {
   );
 });
 
-Deno.test("WhatsappInterface mocka atividade, mensagens e templates", async () => {
+Deno.test("WhatsappInterface mocka mensagens e templates", async () => {
   const whatsapp = new WhatsappInterface();
-  whatsapp.active = true;
+  whatsapp._sendMessageResult = undefined;
+  whatsapp._sendTemplateResult = true;
+  whatsapp._sendTemplateNumberResult = null;
 
-  assertEquals(await whatsapp.is_active(), true);
   assertEquals(
-    await whatsapp.get_id_user_from_number("(11) 99999-9999"),
-    "whatsapp_11999999999",
+    await whatsapp.get_id_user_from_number({
+      phone_number: "(11) 99999-9999",
+    }),
+    "5511999999999",
+  );
+  assertEquals(
+    await whatsapp.get_id_user_from_number({ phone_number: "+44 7911 123456" }),
+    "+447911123456",
+  );
+  assertEquals(
+    await whatsapp.get_id_user_from_number({ phone_number: "1099999999" }),
+    null,
+  );
+  assertEquals(
+    await whatsapp.get_id_user_from_number({ phone_number: "123" }),
+    null,
   );
   await whatsapp.send_message({ conversa: new Conversa(), id_user: "u" });
-  await whatsapp.send_template({
-    template: new TemplateMessage("tpl"),
-    id_user: "u",
-  });
+  assertEquals(
+    await whatsapp.send_template({
+      template: new TemplateMessage("tpl"),
+      id_user: "u",
+    }),
+    true,
+  );
   await whatsapp.send_template_number({
     template: new TemplateMessage("tpl"),
-    phone_number: "119",
+    phone_number: "11999999999",
   });
 
   assertEquals(whatsapp.mensagens_enviadas.length, 1);
@@ -216,25 +313,62 @@ Deno.test("WhatsappInterface mocka atividade, mensagens e templates", async () =
   assertEquals(whatsapp.templates_enviados_numero.length, 1);
 });
 
-Deno.test("LivechatInterface mocka atividade", async () => {
-  const livechat = new LivechatInterface();
-  livechat.active = true;
-  assertEquals(await livechat.is_active(), true);
+Deno.test("WhatsappNoInterface reflete identidade e retorno de entrega", async () => {
+  const whatsapp = new WhatsappNoInterface();
+  whatsapp._sendMessageResult = { status: "sent", message_ids: ["msg-1"] };
+  whatsapp._sendTemplateResult = { status: "pending", message_ids: [] };
+
+  assertEquals(
+    await whatsapp.get_id_user_from_number({ phone_number: "(11) 99999-9999" }),
+    "5511999999999",
+  );
+  assertEquals(
+    await whatsapp.get_id_user_from_number({ phone_number: "+44 7911 123456" }),
+    "447911123456",
+  );
+  assertEquals(
+    await whatsapp.send_message({ conversa: new Conversa(), id_user: "u" }),
+    { status: "sent", message_ids: ["msg-1"] },
+  );
+  assertEquals(
+    await whatsapp.send_template({
+      template: new TemplateMessage("tpl"),
+      id_user: "u",
+    }),
+    { status: "pending", message_ids: [] },
+  );
+  await assertRejects(
+    () =>
+      new WhatsappNoInterface().send_message({
+        conversa: new Conversa(),
+        id_user: "u",
+      }),
+    Error,
+    "Fixture",
+  );
+  assertEquals(
+    await whatsapp.get_id_user_from_number({ phone_number: "1099999999" }),
+    null,
+  );
 });
 
-Deno.test("TelegramInterface mocka atividade e mensagens", async () => {
+Deno.test("TelegramInterface mocka mensagens", async () => {
   const telegram = new TelegramInterface();
-  telegram.active = true;
+  telegram._sendMessageNumberResult = null;
+  assertEquals(
+    await telegram.get_id_user_from_number({ phone_number: "11999999999" }),
+    "telegram_5511999999999",
+  );
   await telegram.send_message_number({
     mensagem: new Message(new MessageContent("oi")),
-    phone_number: "1",
+    phone_number: "11999999999",
   });
-  assertEquals(await telegram.is_active(), true);
   assertEquals(telegram.mensagens_enviadas_numero.length, 1);
 });
 
 Deno.test("ChatWootInterface mocka atendimento, labels, notas e status", async () => {
   const chatwoot = new ChatWootInterface();
+  chatwoot._sendTemplateResult = null;
   chatwoot.agents.push({
     id: 1,
     account_id: 1,
@@ -252,13 +386,25 @@ Deno.test("ChatWootInterface mocka atendimento, labels, notas e status", async (
     id: 1,
     name: "Vendas",
     description: "",
-    allow_auto_asign: true,
+    allow_auto_assign: true,
     account_id: 1,
     is_member: true,
   });
 
   assertEquals(
+    await chatwoot.get_id_user_from_number({ phone_number: "11999999999" }),
+    "chatwoot_5511999999999",
+  );
+  assertEquals(
     await chatwoot.assign_agent({ id_user: "u", person_destination: "Ana" }),
+    true,
+  );
+  assertEquals(
+    await chatwoot.assign_agent({ id_user: "u", email: "ana@exemplo.com" }),
+    true,
+  );
+  assertEquals(
+    await chatwoot.send_to_human({ id_user: "u", person_destination: "Ana" }),
     true,
   );
   assertEquals(await chatwoot.is_atendente_online({ id_user: "u" }), true);
@@ -318,7 +464,26 @@ Deno.test("ChatWootInterface mocka atendimento, labels, notas e status", async (
 Deno.test("ControladorFluxo mocka mudanca de etapa", async () => {
   const fluxo = new ControladorFluxo();
   await fluxo.set_etapa({ nome_etapa: "Etapa 2" });
-  assertEquals(await fluxo.get_etapa_atual(), { nome: "Etapa 2" });
+  assertEquals(await fluxo.get_etapa_atual(), {
+    id: "00000000-0000-4000-8000-000000000002",
+    nome: "Etapa 2",
+  });
+  assertEquals(
+    await fluxo.get_id_etapa({ nome_etapa: "Etapa 2" }),
+    "00000000-0000-4000-8000-000000000002",
+  );
+  assertEquals(
+    await fluxo.get_nome_etapa({
+      id_etapa: "00000000-0000-4000-8000-000000000002",
+    }),
+    "Etapa 2",
+  );
+  fluxo._etapa_atual = "00000000-0000-4000-8000-000000000999";
+  await assertRejects(
+    () => fluxo.get_etapa_atual(),
+    Error,
+    "A etapa atual não existe mais no fluxo.",
+  );
   assertEquals(await fluxo.mudou_etapa(), true);
   assertEquals(await fluxo.mudou_etapa(), false);
 });
@@ -327,6 +492,9 @@ Deno.test("FollowUp mocka contadores e flags", async () => {
   const fup = new FollowUp();
   fup._total = 1;
 
+  assertEquals(await fup.status(), { disponivel: true, ativo: false });
+  assertEquals(await fup.ativar(), { disponivel: true, ativo: true });
+  assertEquals(await fup.desativar(), { disponivel: true, ativo: false });
   assertEquals(await fup.total_fups(), 1);
   assertEquals(await fup.enviou_todos(), false);
   assertEquals(await fup.agendar_proximo_fup(), true);
@@ -357,11 +525,35 @@ Deno.test("Conversa mocka historico em RAM", async () => {
     mensagem: { origem: "robo", conteudo: { texto: "Resposta" } },
   });
   await conversa.append({
-    mensagem: { origem: "cliente", conteudo: { texto: "Outra" } },
+    mensagem: {
+      origem: "cliente",
+      conteudo: { texto: "Outra" },
+      timestamp: "2026-08-27T12:00:00+00:00",
+    },
   });
 
-  assertEquals(await conversa.ids(), [123, "id_usuario"]);
-  assertEquals(await conversa.ultima_interacao({ origem: "cliente" }), "Outra");
+  assertEquals(await conversa.ids(), [123, "id_usuario", "id_canal", null]);
+  conversa.idCanal = 42;
+  assertEquals(await conversa.ids(), [123, "id_usuario", 42, null]);
+  conversa.idCanal = null;
+  assertEquals(await conversa.ids(), [123, "id_usuario", null, null]);
+  const [idRobo, idUsuario] = await conversa.ids();
+  assertEquals([idRobo, idUsuario], [123, "id_usuario"]);
+  assertEquals(await conversa.contexto_grupo(), null);
+  conversa._contextoGrupo = {
+    id_grupo: "grupo_1",
+    nome_grupo: "Grupo de teste",
+    id_participante: "usuario_1",
+    nome_participante: "Usuario Teste",
+    reply_to_message_id: 10,
+    message_id_trigger: 11,
+    message_thread_id: "topico_1",
+  } satisfies GrupoContext;
+  assertEquals(await conversa.contexto_grupo(), conversa._contextoGrupo);
+  assertEquals(
+    await conversa.ultima_interacao({ origem: "cliente" }),
+    "2026-08-27T12:00:00+00:00",
+  );
   assertEquals(
     (await conversa.get_last_message({ origem: "robo" }))?.conteudo.texto,
     "Resposta",
@@ -372,22 +564,111 @@ Deno.test("Conversa mocka historico em RAM", async () => {
   );
   assertEquals(await conversa.primeira_msg_do_cliente(), false);
   assertEquals(
-    (await conversa.to_text({ backlog: 2 })).includes("robo: Resposta"),
+    (await conversa.to_text({ backlog: 2 })).includes("Assistente: Resposta"),
     true,
   );
 });
 
+Deno.test("Conversa agrupa papeis e pareia tool calls como o runtime", async () => {
+  const conversa = new Conversa();
+  conversa._nomeRobo = "Ayla";
+  conversa.mensagens = [
+    { origem: "cliente", conteudo: { texto: "primeira" } },
+    { origem: "cliente", conteudo: { texto: "segunda" } },
+    { origem: "robo", conteudo: { texto: "Ayla responde" } },
+    {
+      origem: "robo",
+      conteudo: {
+        tool_calls: [{
+          id: "call-1",
+          function: { name: "buscar", arguments: '{"id": 1}' },
+        }],
+      },
+    },
+    {
+      origem: "tool",
+      conteudo: { texto: "resultado" },
+      tool_call_id: "call-1",
+    },
+  ];
+
+  assertEquals(
+    await conversa.to_text({
+      ignore_tools_msgs: false,
+      remove_assistant_name: true,
+    }),
+    "Usuário: primeira\nsegunda\nAssistente: assistente responde\n" +
+      "Assistente chamou função ou tool: buscar com os parametros {'id': 1} " +
+      'que retornou com a seguinte resposta: "resultado"',
+  );
+});
+
+Deno.test("Conversa rejeita timestamp de saida sem timezone", () => {
+  const conversa = new Conversa();
+  conversa.mensagens = [{
+    origem: "cliente",
+    conteudo: { texto: "oi" },
+    timestamp: "2026-09-03T12:00:00",
+  }];
+  assertThrows(
+    () => conversa.ultima_interacao(),
+    Error,
+    "timezone",
+  );
+});
+
+Deno.test("Mensagem aceita null nos campos nullable do wire", () => {
+  const mensagem: Mensagem = {
+    origem: "cliente",
+    conteudo: {
+      texto: null,
+      midia: null,
+      audio: null,
+      tool_calls: null,
+    },
+    spam: null,
+    tipo: null,
+    timestamp: null,
+    modelo: null,
+    id_user: null,
+    tracking: null,
+    tool_call_id: null,
+    metadados: null,
+    id_agendamento_prospeccao: null,
+    estado: null,
+  };
+  assertEquals(mensagem.conteudo.texto, null);
+});
+
 Deno.test("PromptNode mocka arvore em RAM", async () => {
   const prompt = new PromptNode("root");
-  await prompt.add_item({ item: "a" });
+  await prompt.add_item({ item: "a\n\nb" });
+  await prompt.add_item({ item: ["b", ""] });
+  await prompt.remove_item({ item: "b" });
   await (await prompt.add_node({ name: "child" })).add_item({ item: "b" });
+  const nested = await (await prompt.node({ name: "child" })).add_node({
+    name: "nested",
+  });
+  assertEquals(await prompt.node({ name: "nested" }), nested);
+  assertEquals(prompt.children.length, 1);
 
-  const json = await prompt.to_json();
+  assertEquals(await prompt.find_node({ name: "root" }), prompt);
+  assertEquals((await prompt.find_node({ name: "child" }))?.items, ["b"]);
+  assertEquals(
+    await prompt.to_text(),
+    "<root>\na\nb\n\t<child>\nb\n\t\t<nested>\n\t\t</nested>\n\t</child>\n</root>\n",
+  );
+
+  const json = await new PromptNode("flat").to_json();
   const restored = new PromptNode("empty");
   await restored.from_json({ jsonString: json });
-
-  assertEquals((await restored.find_node({ name: "child" }))?.items, ["b"]);
-  assertEquals((await restored.to_text()).includes("<root>"), true);
+  assertEquals(restored.name, "flat");
+  const nestedJson = await prompt.to_json();
+  assertThrows(
+    () => new PromptNode("empty").from_json({ jsonString: nestedJson }),
+    TypeError,
+    "nao suporta children",
+  );
 });
 
 Deno.test("GPT mocka modelo, run e votar", async () => {
@@ -396,7 +677,7 @@ Deno.test("GPT mocka modelo, run e votar", async () => {
 
   assertEquals(
     await gpt.run({ mensagens: [{ role: "user", content: "Oi" }] }),
-    ["mock(modelo): Oi", "stop", null],
+    ["mock(modelo): Oi", "stop", []],
   );
   assertEquals(
     await gpt.votar({
@@ -420,64 +701,63 @@ Deno.test("Logger mocka metodos de log", async () => {
 Deno.test("MicroAppUtils mocka utilitarios", async () => {
   const utils = new MicroAppUtils();
 
-  assertEquals(await utils.sanitize_dict({ a: "", b: " ok " }), {
-    a: null,
-    b: "ok",
+  assertEquals(await utils.sanitize_dict({ d: { a: "", b: " ok " } }), {
+    b: " ok ",
   });
-  assertEquals(await utils.validar_email("a@b.com"), true);
-  assertEquals(await utils.validar_telefone("11999999999"), "+5511999999999");
+  assertEquals(await utils.sanitize({ value: 0 }), null);
+  assertEquals(await utils.sanitize({ value: false }), false);
+  assertEquals(await utils.sanitize({ value: [] }), null);
+  assertEquals(await utils.sanitize_dict({ d: { ativo: false, vazio: 0 } }), {
+    ativo: false,
+  });
+  assertEquals(await utils.validar_email({ email: "a@b.com" }), true);
   assertEquals(
-    await utils.validar_uuid("550e8400-e29b-41d4-a716-446655440000"),
+    await utils.validar_telefone({ telefone: "11999999999" }),
+    "+5511999999999",
+  );
+  assertEquals(
+    await utils.validar_telefone({ telefone: "011999999999" }),
+    "+5511999999999",
+  );
+  assertEquals(
+    await utils.validar_telefone({ telefone: "441234567890" }),
+    null,
+  );
+  assertEquals(
+    await utils.validar_uuid({
+      value: "550e8400-e29b-41d4-a716-446655440000",
+    }),
     true,
   );
-  assertEquals(await utils.validar_cpf("52998224725"), true);
-  assertEquals(await utils.validar_cnpj("11222333000181"), true);
-  assertEquals(await utils.remover_acentos("ação"), "acao");
-  assertEquals(await utils.truncar("abcdef", 5), "ab...");
-  assertEquals(await utils.slugify("Ação Teste"), "acao-teste");
+  assertEquals(await utils.validar_cpf({ cpf: "52998224725" }), true);
+  assertEquals(await utils.validar_cnpj({ cnpj: "11222333000181" }), true);
+  assertEquals(await utils.remover_acentos({ texto: "ação" }), "acao");
   assertEquals(
-    await utils.parse_date("2026-01-01T00:00:00Z"),
-    "2026-01-01T00:00:00.000Z",
+    await utils.truncar({ texto: "abcdef", max_chars: 5 }),
+    "ab...",
+  );
+  assertEquals(await utils.slugify({ texto: "Ação.Teste" }), "acaoteste");
+  assertEquals(
+    await utils.parse_date({ texto: "2026-01-01T00:00:00Z" }),
+    "2026-01-01T00:00:00+00:00",
   );
   assertEquals(
-    await utils.formatar_data_br("2026-01-01T00:00:00Z"),
-    "31/12/2025",
-  );
-  assertEquals(await utils.cosine_similarity([1, 0], [1, 0]), 1);
-});
-
-Deno.test("MicroappManager mocka CRUD e execucao efemera", async () => {
-  const manager = new MicroappManager();
-  const created = await manager.criar_microapp({
-    nome: "M",
-    url: "https://exemplo.com",
-    branch: "main",
-    entrypoint: "main.ts",
-  });
-
-  assertEquals(created.id, 1);
-  assertEquals((await manager.listar_microapps({})).length, 1);
-  assertEquals(
-    (await manager.atualizar_microapp({ id_microapp: 1, nome: "N" })).nome,
-    "N",
+    await utils.formatar_data_br({ dt: "2026-01-01T00:00:00Z" }),
+    "31/12/2025 21:00",
   );
   assertEquals(
-    await manager.validar_schema({ url: "u", branch: "b", entrypoint: "e" }),
-    { valido: true, erro: null },
+    await utils.parse_date({ texto: "04/03/2026" }),
+    "2026-03-04T00:00:00-03:00",
   );
   assertEquals(
-    await manager.executar_conversa_efemera({
-      mensagens: ["oi"],
-      id_microapp: 1,
-    }),
-    {
-      respostas: ["mock: oi"],
-      erros: [],
-      estado_final: { infos_user: {}, vars_user: {} },
-    },
+    await utils.parse_date({ texto: "2026-03-04" }),
+    "2026-03-04T00:00:00-03:00",
   );
-  assertEquals(await manager.deletar_microapp({ id_microapp: 1 }), {
-    ok: true,
-    id: 1,
-  });
+  assertEquals(await utils.parse_date({ texto: "2026-03-04T10:00:00" }), null);
+  assertEquals(await utils.parse_date({ texto: "2026-02-30" }), null);
+  assertEquals((await utils.now_br()).endsWith("-03:00"), true);
+  assertEquals(
+    await utils.cosine_similarity({ a: [1, 0], b: [1, 0] }),
+    1,
+  );
 });
