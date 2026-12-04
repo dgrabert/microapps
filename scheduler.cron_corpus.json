@@ -1,7 +1,7 @@
 {
   "version": 1,
   "authority": "scheduler-v2 croniter-7.0.0 contract vectors",
-  "cases_sha256": "2a09f5b96c34c3a43c7ce318555df2bdb057a5d28860a4b01e17ac87a41ace39",
+  "cases_sha256": "37213f3ffe869cbb7c87332f7a85be0b84350ac1f66b18cd5c3afb9931213e7a",
   "timezones": {
     "contract_version": 1,
     "tzdata_package_version": "2024.2",
@@ -1131,8 +1131,9 @@
       "timezone": "UTC",
       "depois_de": "2026-01-01T00:00:00+00:00",
       "fim": null,
-      "proxima_execucao": "2026-01-01T09:00:00+00:00",
-      "timezone_canonical": "Etc/UTC"
+      "proxima_execucao": null,
+      "timezone_canonical": "Etc/UTC",
+      "erro": "Cron deve respeitar o intervalo mínimo de 60 segundos."
     },
     {
       "cron": "60 9 * * *",

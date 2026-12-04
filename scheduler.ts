@@ -479,7 +479,7 @@ const EXPECTED_TIMEZONE_NAMES_SHA256 =
 const EXPECTED_TIMEZONE_TZIF_SHA256 =
   "bc2cfe1117cf79aa15ee29c20d233650e3499db5757f5569dea53ac5c27a9634";
 const EXPECTED_SCHEDULER_CASES_SHA256 =
-  "2a09f5b96c34c3a43c7ce318555df2bdb057a5d28860a4b01e17ac87a41ace39";
+  "37213f3ffe869cbb7c87332f7a85be0b84350ac1f66b18cd5c3afb9931213e7a";
 
 async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest(

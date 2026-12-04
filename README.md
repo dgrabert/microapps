@@ -450,7 +450,7 @@ import {
 Rode os testes locais com mocks dos wrappers:
 
 ```shell
-MOCK=1 deno test --allow-env
+MOCK=1 deno test --allow-env --allow-read
 ```
 
 ---
@@ -524,8 +524,8 @@ segundos no sexto campo, ano no setimo campo e aliases como `@daily`. Alem de
 listas, intervalos, passos e nomes de meses/dias, sao aceitos `L`, `#`, `W`, `?`
 e as demais formas validadas sem `hash_id`; `H` nao e aceito sem essa
 identidade. `R` possui semantica aleatoria propria do croniter e pode escolher
-outro valor quando o calendario for recalculado. O intervalo entre ocorrencias
-nunca pode ser menor que 60 segundos. Quando dia do mes e dia da semana estao
+outro valor quando o calendario for recalculado. O validador verifica intervalo
+minimo de 60 segundos entre as duas primeiras ocorrencias. Quando dia do mes e dia da semana estao
 restritos, ambos precisam coincidir.
 
 O cron exige timezone IANA e a plataforma e a autoridade de calendario, aliases,
